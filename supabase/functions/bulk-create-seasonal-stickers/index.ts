@@ -1,3 +1,4 @@
+import { AI_MODELS, aiGatewayFetch } from "../_shared/aiModels.ts";
 // Bulk-generate seasonal stickers via Lovable AI Gateway, upload to storage, insert sticker rows.
 // Designed to be called repeatedly with small batch sizes to stay under the edge timeout.
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -40,14 +41,14 @@ const RARITY_DROP_RATE: Record<string, number> = {
 
 async function generateImage(prompt: string, apiKey: string): Promise<Uint8Array> {
   const fullPrompt = `${prompt}. Cute kawaii sticker style, thick clean white outline, isolated on a pure solid white background (#FFFFFF), centered, square 1:1 framing, no text, no watermark, no shadow, vibrant cheerful colors, suitable for a kids/family sticker album.`;
-  const resp = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+  const resp = await aiGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      model: "google/gemini-2.5-flash-image",
+      model: AI_MODELS.image,
       messages: [{ role: "user", content: fullPrompt }],
       modalities: ["image", "text"],
     }),

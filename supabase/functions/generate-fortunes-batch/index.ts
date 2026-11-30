@@ -1,3 +1,4 @@
+import { AI_MODELS, aiGatewayFetch } from "../_shared/aiModels.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
@@ -445,14 +446,14 @@ Format as JSON array:
       const samplesToCheck = allToCheck.slice(0, 25);
       
       try {
-        const semanticResponse = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+        const semanticResponse = await aiGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             "Authorization": `Bearer ${LOVABLE_API_KEY}`,
           },
           body: JSON.stringify({
-            model: "google/gemini-3-flash-preview", // Fast model for quick checks
+            model: AI_MODELS.chat, // Fast model for quick checks
             messages: [
               {
                 role: "system",
@@ -697,14 +698,14 @@ Format as JSON array:
       
       console.log(`Generating ${targetCount} "${targetType}" items...`);
 
-      const aiResponse = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+      const aiResponse = await aiGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${LOVABLE_API_KEY}`,
         },
         body: JSON.stringify({
-          model: "google/gemini-3-flash-preview",
+          model: AI_MODELS.chat,
           messages: [
             {
               role: "system",
@@ -885,14 +886,14 @@ Format as JSON array:
         
         console.log(`Attempt ${attempt}/${maxAttempts}: Need ${remaining} more, requesting ${remaining + 5}`);
 
-        const aiResponse = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+        const aiResponse = await aiGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             "Authorization": `Bearer ${LOVABLE_API_KEY}`,
           },
           body: JSON.stringify({
-            model: "google/gemini-3-flash-preview",
+            model: AI_MODELS.chat,
             messages: [
               {
                 role: "system",

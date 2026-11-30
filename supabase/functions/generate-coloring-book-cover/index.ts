@@ -1,3 +1,4 @@
+import { AI_MODELS, aiGatewayFetch } from "../_shared/aiModels.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.7.1";
 
@@ -189,8 +190,7 @@ THIS IS A FULL-COLOR COVER - NOT a coloring page. Make it look like a finished, 
 OUTPUT: High quality, print-ready, no watermarks.
 `;
 
-    const response = await fetch(
-      "https://ai.gateway.lovable.dev/v1/chat/completions",
+    const response = await aiGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions",
       {
         method: "POST",
         headers: {
@@ -198,7 +198,7 @@ OUTPUT: High quality, print-ready, no watermarks.
           Authorization: `Bearer ${LOVABLE_API_KEY}`,
         },
         body: JSON.stringify({
-          model: "google/gemini-3.1-flash-image-preview",
+          model: AI_MODELS.image,
           messages: [{ role: "user", content: coverPrompt }],
           modalities: ["image", "text"],
         }),

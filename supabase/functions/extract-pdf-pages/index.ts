@@ -1,3 +1,4 @@
+import { AI_MODELS, aiGatewayFetch } from "../_shared/aiModels.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import * as pdfLib from "https://esm.sh/pdf-lib@1.17.1";
@@ -74,14 +75,14 @@ serve(async (req) => {
         const singlePageBase64 = btoa(String.fromCharCode(...singlePageBytes));
 
         // Use AI to convert the PDF page to a clean black and white image
-        const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+        const response = await aiGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
           method: "POST",
           headers: {
             Authorization: `Bearer ${LOVABLE_API_KEY}`,
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            model: "google/gemini-3.1-flash-image-preview",
+            model: AI_MODELS.image,
             messages: [
               {
                 role: "user",

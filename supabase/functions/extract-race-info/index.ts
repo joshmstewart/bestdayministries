@@ -1,3 +1,4 @@
+import { AI_MODELS, aiGatewayFetch } from "../_shared/aiModels.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 
 const corsHeaders = {
@@ -202,14 +203,14 @@ For the "images" field: From the image URLs provided, select the BEST images tha
 
 Return ONLY valid JSON, no other text.`;
 
-    const aiResponse = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+    const aiResponse = await aiGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${LOVABLE_API_KEY}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-3-flash-preview",
+        model: AI_MODELS.chat,
         messages: [{ role: "user", content: prompt }],
       }),
     });

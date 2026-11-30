@@ -1,3 +1,4 @@
+import { AI_MODELS, aiGatewayFetch } from "../_shared/aiModels.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
@@ -63,14 +64,14 @@ serve(async (req) => {
         try {
           console.log(`Generating image for ${location.name}: ${caption}`);
           
-          const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+          const response = await aiGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
             method: "POST",
             headers: {
               Authorization: `Bearer ${LOVABLE_API_KEY}`,
               "Content-Type": "application/json",
             },
             body: JSON.stringify({
-              model: "google/gemini-3.1-flash-image-preview",
+              model: AI_MODELS.image,
               messages: [{ role: "user", content: prompt }],
               modalities: ["image", "text"],
             }),
@@ -123,14 +124,14 @@ serve(async (req) => {
       try {
         console.log(`Generating gallery image: ${caption}`);
         
-        const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+        const response = await aiGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
           method: "POST",
           headers: {
             Authorization: `Bearer ${LOVABLE_API_KEY}`,
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            model: "google/gemini-3.1-flash-image-preview",
+            model: AI_MODELS.image,
             messages: [{ role: "user", content: prompt }],
             modalities: ["image", "text"],
           }),

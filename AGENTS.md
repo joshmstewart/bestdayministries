@@ -19,3 +19,7 @@
 
 - Public signup roles are allowlisted in the auth lifecycle trigger; trusted create-user assigns privileged roles by atomically replacing only the new default role and recording the authenticated creator, preventing metadata escalation and duplicate-role accounts.
 - Daily Five guess validation uses the bundled word list in wordle-guess plus the admin curated list, never an outside dictionary API, because outside dictionaries were incomplete and unreliable.
+
+## AI models
+
+Every AI model id lives in `supabase/functions/_shared/aiModels.ts`. Edge functions use `AI_MODELS.chat` or `AI_MODELS.image` and call the gateway through `aiGatewayFetch`. Never write a model id anywhere else; a test fails if you do. The daily "AI model freshness" workflow moves these to the newest models by itself.

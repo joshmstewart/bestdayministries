@@ -1,3 +1,4 @@
+import { AI_MODELS } from "../_shared/aiModels.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 
 const corsHeaders = {
@@ -82,7 +83,7 @@ async function extractWithAI(pdf_base64: string): Promise<string | null> {
         "Authorization": `Bearer ${LOVABLE_API_KEY}`,
       },
       body: JSON.stringify({
-        model: "google/gemini-3-flash-preview",
+        model: AI_MODELS.chat,
         messages: [
           {
             role: "user",

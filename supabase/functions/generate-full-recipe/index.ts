@@ -1,3 +1,4 @@
+import { AI_MODELS, aiGatewayFetch } from "../_shared/aiModels.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 
 const corsHeaders = {
@@ -75,14 +76,14 @@ Only include relevant safety notes for this specific recipe.
 Keep steps to 5-8 maximum. Each step should be ONE simple action.
 Only return the JSON, no other text.`;
 
-    const recipeResponse = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+    const recipeResponse = await aiGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${LOVABLE_API_KEY}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-3-flash-preview",
+        model: AI_MODELS.chat,
         messages: [
           { role: "system", content: recipePrompt },
           { role: "user", content: `Please create a simple recipe for: ${recipeName}` },
@@ -158,14 +159,14 @@ Cozy kitchen background, slightly blurred.
 Homemade, warm, and inviting appearance.`;
 
     try {
-      const imageResponse = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+      const imageResponse = await aiGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
         method: "POST",
         headers: {
           Authorization: `Bearer ${LOVABLE_API_KEY}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: "google/gemini-3.1-flash-image-preview",
+          model: AI_MODELS.image,
           messages: [
             { role: "user", content: imagePrompt }
           ],

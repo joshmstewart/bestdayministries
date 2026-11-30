@@ -1,0 +1,66 @@
+name: AI model freshness
+
+# Daily: moves supabase/functions/_shared/aiModels.ts to Lovable's newest models by
+# itself, and opens a loud issue if it can't read Lovable's model lists.
+on:
+  schedule:
+    - cron: "17 13 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: ai-model-freshness
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Check Lovable's model lists
+        id: check
+        run: node scripts/check-ai-models.mjs
+
+      - name: Test the updated models file
+        if: steps.check.outputs.changed == 'true'
+        run: deno test --allow-read supabase/functions/_shared/aiModels.test.ts
+
+      - name: Commit the update
+        if: steps.check.outputs.changed == 'true'
+        run: |
+          git config user.name "ai-model-freshness"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add supabase/functions/_shared/aiModels.ts
+          git commit -m "Move AI features to Lovable's newest models" -m "${{ steps.check.outputs.summary }}"
+          for i in 1 2 3; do git pull --rebase && git push && exit 0; sleep 10; done
+          exit 1
+
+      - name: Record the update
+        if: steps.check.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUMMARY: ${{ steps.check.outputs.summary }}
+        run: |
+          gh issue create --title "AI models updated automatically" \
+            --body "The daily check moved the AI features to Lovable's newest models: $SUMMARY. The old ids stay as fallbacks. If Lovable doesn't deploy edge functions from GitHub, publish the project in Lovable."
+
+      - name: Raise the alarm
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="AI model check is failing"
+          n=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number')
+          body="The daily AI model check failed, so Best Day may drift onto retired models. Run: $RUN"
+          if [ -n "$n" ]; then gh issue comment "$n" --body "$body"; else gh issue create --title "$title" --body "$body"; fi

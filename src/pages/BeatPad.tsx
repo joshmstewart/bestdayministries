@@ -472,7 +472,6 @@ Make it groovy and rhythmically interesting! At ${tempo} BPM.`;
       const response = await supabase.functions.invoke('lovable-ai', {
         body: {
           messages: [{ role: 'user', content: prompt }],
-          model: 'google/gemini-3-flash-preview',
         },
       });
 
@@ -533,7 +532,6 @@ Make it groovy and rhythmically interesting! At ${tempo} BPM.`;
       const response = await supabase.functions.invoke('lovable-ai', {
         body: {
           messages: [{ role: 'user', content: prompt }],
-          model: 'google/gemini-3-flash-preview',
         },
       });
 

@@ -1,3 +1,4 @@
+import { AI_MODELS, aiGatewayFetch } from "../_shared/aiModels.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { logAiUsage } from "../_shared/ai-usage-logger.ts";
 
@@ -9,14 +10,14 @@ const corsHeaders = {
 const MAX_RETRIES = 3;
 
 async function generateJoke(apiKey: string, categoryPrompt: string): Promise<{ question: string; answer: string }> {
-  const response = await fetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
+  const response = await aiGatewayFetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      model: 'google/gemini-3-flash-preview',
+      model: AI_MODELS.chat,
       messages: [
         {
           role: 'system',
@@ -63,14 +64,14 @@ No other text, just the JSON object.`
 async function reviewJokeQuality(apiKey: string, joke: { question: string; answer: string }): Promise<boolean> {
   const jokeText = `Q: ${joke.question}\nA: ${joke.answer}`;
   
-  const response = await fetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
+  const response = await aiGatewayFetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      model: 'google/gemini-3-flash-preview',
+      model: AI_MODELS.chat,
       messages: [
         {
           role: 'system',
@@ -170,7 +171,7 @@ serve(async (req) => {
     // Log AI usage (2 calls per attempt: generate + review)
     await logAiUsage({
       functionName: "generate-joke",
-      model: "google/gemini-3-flash-preview",
+      model: AI_MODELS.chat,
       metadata: { attempts, category: category || 'random' },
     });
 

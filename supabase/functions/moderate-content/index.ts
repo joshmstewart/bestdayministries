@@ -1,3 +1,4 @@
+import { AI_MODELS, aiGatewayFetch } from "../_shared/aiModels.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { z } from "https://deno.land/x/zod@v3.22.4/mod.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.58.0";
@@ -123,14 +124,14 @@ Examples:
 - "This is a test" → {"approved": true, "reason": "", "severity": ""}
 - "You're an idiot" → {"approved": false, "reason": "Personal insult directed at individual", "severity": "medium"}`;
 
-    const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+    const response = await aiGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",
       headers: {
         "Authorization": `Bearer ${LOVABLE_API_KEY}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-3-flash-preview",
+        model: AI_MODELS.chat,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: `Moderate this ${contentType}: "${content}"` }
@@ -165,7 +166,7 @@ Examples:
     // Log AI usage with userId
     await logAiUsage({
       functionName: "moderate-content",
-      model: "google/gemini-3-flash-preview",
+      model: AI_MODELS.chat,
       userId,
       metadata: { contentType, contentLength: content.length, approved: result.approved },
     });

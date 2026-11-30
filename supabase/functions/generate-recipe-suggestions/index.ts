@@ -1,3 +1,4 @@
+import { AI_MODELS, aiGatewayFetch } from "../_shared/aiModels.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 
 const corsHeaders = {
@@ -71,14 +72,14 @@ Only return the JSON, no other text.`;
       ? `I ONLY have these ingredients: ${ingredients.join(", ")}. I ONLY have these kitchen tools: ${toolsList}. What simple recipes can I make using ONLY these ingredients and tools? Do not suggest anything that needs ingredients I don't have.`
       : `I ONLY have these ingredients: ${ingredients.join(", ")}. What simple recipes can I make using ONLY these ingredients? Do not suggest anything that needs ingredients I don't have.`;
 
-    const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+    const response = await aiGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${LOVABLE_API_KEY}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-3-flash-preview",
+        model: AI_MODELS.chat,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userMessage },

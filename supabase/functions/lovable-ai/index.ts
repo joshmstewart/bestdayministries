@@ -1,3 +1,4 @@
+import { AI_MODELS, aiGatewayFetch } from "../_shared/aiModels.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { logAiUsage } from "../_shared/ai-usage-logger.ts";
 
@@ -12,14 +13,16 @@ serve(async (req) => {
   }
 
   try {
-    const { messages, model = "google/gemini-3-flash-preview" } = await req.json();
+    const { messages } = await req.json();
+    // The model is chosen here, not by the caller, so it always follows _shared/aiModels.ts.
+    const model = AI_MODELS.chat;
 
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     if (!LOVABLE_API_KEY) {
       throw new Error("LOVABLE_API_KEY not configured");
     }
 
-    const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+    const response = await aiGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${LOVABLE_API_KEY}`,

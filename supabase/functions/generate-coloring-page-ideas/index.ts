@@ -1,3 +1,4 @@
+import { AI_MODELS, aiGatewayFetch } from "../_shared/aiModels.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 
 const corsHeaders = {
@@ -67,14 +68,14 @@ BAD examples: "Animals", "Nature", "Pets" (too generic)
 
 ${bookTheme ? `GOOD examples for a book with theme "stained glass windows": Rose Window (stained glass style), Cross and Dove (stained glass style), Butterfly Window, Cathedral Scene, Angel Window, Peacock Panel - each subject rendered AS a stained glass design with geometric segments and bold outlines.` : ''}`;
 
-    const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+    const response = await aiGatewayFetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${LOVABLE_API_KEY}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-3-flash-preview",
+        model: AI_MODELS.chat,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt }
