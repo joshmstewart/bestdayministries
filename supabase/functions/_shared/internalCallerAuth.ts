@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { bearerToken, isServiceRoleToken } from './emailSendRules.ts';
+import { authenticateCronRequest } from './cron-auth.ts';
 
 const json = (status: number, error: string, corsHeaders: Record<string, string>) =>
   new Response(JSON.stringify({ error }), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -62,4 +63,26 @@ export async function requireServiceRoleOrAdmin(req: Request, corsHeaders: Recor
   }
   console.info(`[${name}] denied: signed-in caller is not admin/owner`);
   return json(403, 'Admin or owner access required', corsHeaders);
+}
+
+/** True when the request carries the platform-managed schedule secret. */
+export function isManagedCronRequest(req: Request): boolean {
+  if (!Deno.env.get('LOVABLE_CRON_SECRET')) return false;
+  return authenticateCronRequest(req) === null;
+}
+
+/**
+ * For scheduled queue processors that admin screens may also run.
+ * Accepts the managed schedule secret, the service role key, or a signed-in admin/owner.
+ */
+export async function requireCronServiceRoleOrAdmin(
+  req: Request,
+  corsHeaders: Record<string, string>,
+  name: string,
+): Promise<Response | null> {
+  if (isManagedCronRequest(req)) {
+    console.info(`[${name}] caller: managed schedule`);
+    return null;
+  }
+  return requireServiceRoleOrAdmin(req, corsHeaders, name);
 }

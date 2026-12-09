@@ -1434,3 +1434,7 @@ SUBJECT-GUARD:_shared/emailSubjectGuard.ts[side-effect-import]→blocks-missing|
 FOLLOW-UP-2026-12-09:16-more-email-functions-locked[service-role|service-or-admin|DB-derived-details]+subject-guard-on-all-38|event-queues+rate-limits-pending-owner
 RATE-LIMIT-2026-12-09:send-contact-email+send-password-reset→enforceEmailRequestLimit→email_request_log[hashes-only]→429-after-5-per-IP-or-email-in-15min
 DOC:EMAIL_FUNCTION_SECURITY_FIX_2026-12-08.md
+
+## EVENT_EMAIL_QUEUES[2026-12-09]
+AUTH:requireCronServiceRoleOrAdmin→managed-schedule-secret|service-role|admin-owner→401/403-otherwise
+CRON:managed-jobs-27+28[same-names|*/5|body-{}]→replaced-16+17

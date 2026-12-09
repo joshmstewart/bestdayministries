@@ -165,3 +165,17 @@ A unit test fails if any function that talks to Resend lacks the import.
   so each would be **replaced**: delete job 16/17, create a managed job with the same name, schedule (*/5) and body ({}).
   The job ids would change. Then both functions accept the managed secret, the service role key, or an admin/owner.
 - Until then both functions stay as they are; jobs 16/17 last returned HTTP 200 at 02:50 UTC.
+
+# Event queues locked — 2026-12-09 03:10 UTC
+
+- Stage 1 (02:56): both functions deployed with `requireCronServiceRoleOrAdmin` plus temporary publishable-key acceptance;
+  the 03:00 runs of jobs 16/17 returned 200 through the new code.
+- Stage 2 (03:01, between runs): a job name cannot exist twice, so each old job was unscheduled and its managed replacement
+  created seconds later: job 16 → **27** `process-event-email-queue-job`, job 17 → **28** `process-event-update-email-queue-job`
+  (both `*/5 * * * *`, body `{}`). No run was missed or doubled; both queues had 0 unprocessed rows throughout.
+- 03:05: first managed runs logged "caller: managed schedule" in both functions.
+- Stage 3: temporary publishable-key acceptance removed. Accepted callers: managed schedule secret, service role key,
+  signed-in admin/owner. Event Management page calls by a non-admin now get 403; the schedule sends within 5 minutes.
+- Job 10 `sync-donation-history-hourly` (report only, unchanged): works; it is recognised by its `x-schedule` header, not by a key.
+  The function treats ANY request carrying that header as the schedule, so it is open to outside callers (it syncs Stripe
+  donation history for all donors; sends no email). Suggested: move it to a managed schedule too.

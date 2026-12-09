@@ -40,6 +40,6 @@
 - [x] Dec 8 email incident: lock three queue processors, NOJ admin alert and vendor application email; refusal-only probes; shared subject guard on those five.
 - [x] (done 2026-12-09) Add the subject guard import to the other 33 email functions — waits on owner OK (list in docs/EMAIL_FUNCTION_SECURITY_FIX_2026-12-08.md).
 - [x] Lock the open email functions (2026-12-09): 16 locked/tightened, refusal-only probes, callers listed in the doc.
-- [ ] Event email queues (2) not locked: jobs 16/17 cannot be changed in place or given the service role key; needs owner OK to replace them with managed schedules (new job ids, managed secret).
+- [x] Event email queues locked (2026-12-09): jobs 16/17 replaced by managed jobs 27/28 (same names, */5, {}); functions accept managed secret, service role or admin/owner only.
 - [x] Rate limit for send-contact-email / send-password-reset: 5 per IP or email per 15 min, hashes only, 429; refusal-only evidence in the doc.
 - [ ] Decide whether to schedule the three email queues (none runs today) — owner decision.

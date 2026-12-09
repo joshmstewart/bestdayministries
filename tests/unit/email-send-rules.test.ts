@@ -81,6 +81,8 @@ describe('email function lock-down wiring', () => {
   it('locks admin screens\' senders to the service role key or an admin/owner', () => {
     const adminOrInternal = ['send-notification-email', 'send-order-shipped', 'notify-admin-assignment', 'run-health-check'];
     expect(adminOrInternal.filter(n => !/const denied = await requireServiceRoleOrAdmin\(req, corsHeaders/.test(read(n)))).toEqual([]);
+    const scheduled = ['process-event-email-queue', 'process-event-update-email-queue'];
+    expect(scheduled.filter(n => !/const denied = await requireCronServiceRoleOrAdmin\(req, corsHeaders, '[a-z-]+'\);/.test(read(n)))).toEqual([]);
   });
 
   it('no longer lets the vendor order email be redirected to another address', () => {
