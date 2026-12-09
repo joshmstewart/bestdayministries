@@ -1,3 +1,6 @@
+import "../_shared/emailSubjectGuard.ts";
+import { escapeHtml, isUuid } from "../_shared/emailSendRules.ts";
+import { getSignedInUser, isServiceRoleRequest, refuse } from "../_shared/internalCallerAuth.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
 import { Resend } from "https://esm.sh/resend@4.0.0";
@@ -29,7 +32,78 @@ const handler = async (req: Request): Promise<Response> => {
   }
 
   try {
-    const { type, prayerId, recipientId, senderName, prayerTitle, prayerPreview }: PrayerNotificationRequest = await req.json();
+    // Signed-in callers only (or another function). Recipient, names and the prayer title
+    // come from the saved prayer request, never from the request.
+    const serviceCaller = isServiceRoleRequest(req);
+    const caller = serviceCaller ? null : await getSignedInUser(req);
+    if (!serviceCaller && !caller) return refuse(401, "Unauthorized", corsHeaders);
+    if (req.method !== "POST") return refuse(405, "Method not allowed", corsHeaders);
+    let requestBody: Partial<PrayerNotificationRequest>;
+    try { requestBody = await req.json(); } catch { return refuse(400, "Request body must be JSON", corsHeaders); }
+    const type = requestBody?.type as PrayerNotificationRequest["type"];
+    const prayerId = requestBody?.prayerId as string;
+    if (!["pending_approval", "approved", "rejected", "prayed_for_you"].includes(type) || !isUuid(prayerId)) {
+      return refuse(400, "A valid type and prayerId are required", corsHeaders);
+    }
+    const { data: prayer, error: prayerError } = await supabaseAdmin
+      .from("prayer_requests")
+      .select("id, user_id, title, content, approval_status, approved_by")
+      .eq("id", prayerId)
+      .maybeSingle();
+    if (prayerError) throw prayerError;
+    if (!prayer || !prayer.title?.trim()) return refuse(400, "Prayer request not found", corsHeaders);
+
+    let recipientId: string = prayer.user_id;
+    if (type === "pending_approval") {
+      // Only the person who wrote the prayer, and only to a guardian linked to them.
+      if (caller && caller.id !== prayer.user_id) return refuse(403, "Not allowed for this prayer request", corsHeaders);
+      if (prayer.approval_status !== "pending_approval" || !isUuid(requestBody.recipientId)) {
+        return refuse(400, "This prayer request is not waiting for approval", corsHeaders);
+      }
+      const { data: link } = await supabaseAdmin
+        .from("caregiver_bestie_links")
+        .select("id")
+        .eq("caregiver_id", requestBody.recipientId)
+        .eq("bestie_id", prayer.user_id)
+        .limit(1);
+      if (!link || link.length === 0) return refuse(400, "Recipient is not a guardian for this prayer request", corsHeaders);
+      recipientId = requestBody.recipientId as string;
+    } else if (type === "approved" || type === "rejected") {
+      // Only the person recorded as having made that decision.
+      if (prayer.approval_status !== type) return refuse(400, `This prayer request is not ${type}`, corsHeaders);
+      if (caller && prayer.approved_by !== caller.id) return refuse(403, "Not allowed for this prayer request", corsHeaders);
+    } else if (caller) {
+      // prayed_for_you: the caller must really have prayed, and not for their own request.
+      if (caller.id === prayer.user_id) return refuse(400, "Nothing to send for your own prayer request", corsHeaders);
+      const { data: like } = await supabaseAdmin
+        .from("prayer_request_likes")
+        .select("id")
+        .eq("prayer_request_id", prayerId)
+        .eq("user_id", caller.id)
+        .limit(1);
+      if (!like || like.length === 0) return refuse(400, "No saved prayer from this account", corsHeaders);
+      // One notice per person per prayer request.
+      const [{ data: seenInApp }, { data: seenEmail }] = await Promise.all([
+        supabaseAdmin.from("notifications").select("id").eq("user_id", recipientId).eq("type", "prayed_for_you")
+          .eq("metadata->>prayer_id", prayerId).eq("metadata->>sender_id", caller.id).limit(1),
+        supabaseAdmin.from("email_notifications_log").select("id").eq("user_id", recipientId).eq("notification_type", "prayer_prayed_for_you")
+          .eq("metadata->>prayer_id", prayerId).eq("metadata->>sender_id", caller.id).limit(1),
+      ]);
+      if ((seenInApp && seenInApp.length > 0) || (seenEmail && seenEmail.length > 0)) {
+        return new Response(JSON.stringify({ success: true, skipped: true }), {
+          status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+    }
+
+    const senderId = caller?.id ?? null;
+    let senderName: string | undefined;
+    if (caller) {
+      const { data: senderProfile } = await supabaseAdmin.from("profiles").select("display_name").eq("id", caller.id).maybeSingle();
+      senderName = senderProfile?.display_name?.trim() || undefined;
+    }
+    const prayerTitle: string = prayer.title.trim();
+    const prayerPreview: string = escapeHtml((prayer.content ?? "").slice(0, 200));
 
     console.log(`Processing prayer notification: type=${type}, prayerId=${prayerId}, recipientId=${recipientId}`);
 
@@ -119,7 +193,8 @@ const handler = async (req: Request): Promise<Response> => {
             link: link,
             metadata: {
               prayer_id: prayerId,
-              sender_name: senderName
+              sender_name: senderName,
+              sender_id: senderId
             }
           });
         console.log("In-app notification created");
@@ -326,7 +401,8 @@ const handler = async (req: Request): Promise<Response> => {
             status: "sent",
             metadata: {
               prayer_id: prayerId,
-              sender_name: senderName
+              sender_name: senderName,
+              sender_id: senderId
             }
           });
       } catch (logError) {

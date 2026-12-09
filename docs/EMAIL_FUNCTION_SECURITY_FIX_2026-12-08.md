@@ -82,3 +82,56 @@ sponsorship emails will queue and not send. A future cron job must send the serv
 
 Classification is from reading each function's entry checks and repo callers; database-trigger callers
 were not confirmed for the functions marked "likely DB trigger".
+
+
+---
+
+# Follow-up lock-down — 2026-12-09 (owner approved)
+
+Deployed 02:35 UTC. The table above ("Every other function that sends email") is now historical; this section is current.
+
+## Locked
+
+| Function | Who can call it now | Real callers (all still supported) |
+|---|---|---|
+| prayer-expiry-notifications, send-approval-notification, send-message-notification | Service role key only (401) | none found in site, functions, cron or DB triggers |
+| notify-admins-new-message | Service role key only | process-inbound-email — **changed**: sent the publishable key, now sends the service role key |
+| notify-rider-new-supporter | Service role key only | stripe-webhook, confirm-bike-pledge (already service key) |
+| send-bike-pledge-email | Service role key only | confirm-bike-pledge, check-bike-pledge-cards, process-bike-ride-charges, reconcile-bike-pledges (already service key) |
+| send-noj-confirmation-email | Service role key only | stripe-webhook, create-noj-ticket-checkout (already service key) |
+| send-order-confirmation | Service role key only | verify-marketplace-payment, e2e-marketplace-smoke-test (already service key) |
+| send-vendor-order-notification | Service role key only; `recipientOverride` removed | verify-marketplace-payment, retry-vendor-order-notifications (service key). e2e-marketplace-smoke-test — **changed**: stages 5–6 now always skip, because without the override the call would email the real vendor |
+| send-notification-email | Service role key or signed-in admin/owner (401 / 403) | broadcast-product-update (service-key client), Admin email template preview (admin sign-in) |
+| send-order-shipped | Service role key or admin/owner | check-printify-status, submit-tracking, printify-webhook (service key), Admin Vendor Management (admin sign-in) |
+| notify-admin-assignment | Service role key or admin/owner | Admin Contact Submissions (admin sign-in) |
+| run-health-check | Service role key or admin/owner | none found (the admin health page pings functions itself) |
+| send-prayer-notification | Signed-in user (or service key). Recipient, sender name and prayer title come from `prayer_requests` / `profiles`. `approved`/`rejected`: caller must be the saved `approved_by` and the status must match. `prayed_for_you`: caller must have a saved `prayer_request_likes` row, not their own prayer, one notice per person per prayer. `pending_approval`: only the author, only to a linked guardian | CommunityPrayers, PrayerApprovals (signed-in; unchanged — extra fields they send are ignored) |
+| notify-admin-new-contact | Any site caller, but only for a contact message saved in the last 10 minutes, once per message (`email_audit_log`); details from the saved row. Service key may pass any id | ContactForm (unchanged) |
+| send-automated-campaign | Was already gated (service key / admin unrestricted; anonymous only for sign-up triggers to a just-registered address). **Tightened**: a signed-in non-admin may send only `newsletter_signup`, `site_signup`, `subscription_created`, `product_published`, and only to their own address | Auth, VendorAuth, NewsletterSignup, NewsletterPreferences, SponsorshipSuccess, ProductForm (own address), Admin screens, create-user, create-donation-checkout (service key) — unchanged |
+
+## Not locked — needs an owner decision
+
+- **process-event-email-queue, process-event-update-email-queue**: cron jobs 16 and 17 call them every 5 minutes with the
+  **publishable key**, and the Event Management page calls them with the user's sign-in. Service-role-only would stop event
+  emails. Locking needs the two cron jobs to send an internal credential (a schedule change, not approved) and a decision on
+  who may trigger from the Event page. Risk while open is low: an outside call only sends what the schedule would send within 5 minutes.
+- **send-contact-email, send-password-reset**: no rate limit added. The backend has no standard rate-limiting primitive; an
+  ad-hoc limit (counting recent requests in a table) needs owner confirmation of that trade-off first.
+
+## Subject check
+`import "../_shared/emailSubjectGuard.ts";` is now in all 38 email-sending functions (33 added). process-inbound-email
+falls back to the thread subject, then "New message", so a forwarded email with an unusable subject is still delivered.
+A unit test fails if any function that talks to Resend lacks the import.
+
+## Evidence (refused requests only; no email sent)
+- 13 locked functions + send-prayer-notification: GET with no key → 401 (proves new code live; old code would have failed
+  on the empty body), POST with publishable key → 401, OPTIONS → 200. prayer-expiry-notifications had 0 eligible prayers
+  before its probe; run-health-check was probed last.
+- notify-admin-new-contact: GET → 405, no key → 401, empty → 400, never-saved address → 400.
+- send-automated-campaign: empty → 400, admin-only trigger with publishable key → 403, sign-up for never-registered address → 403.
+- All 20 other redeployed functions answer OPTIONS 200 (boot check).
+- Before/after: email_audit_log 1080 → 1080, email_notifications_log 112 → 112, notifications 14311 → 14311,
+  automated_campaign_sends 710 → 710. Cron jobs 16/17 succeeded at 02:40 UTC after the deploy.
+- Tests: tests/unit/email-send-rules.test.ts (20).
+- Not exercised: any accepted path (would send real email), signed-in non-admin refusals (403) and the signed-in prayer
+  rules (no test sign-in available), the live subject check (only stub-tested).

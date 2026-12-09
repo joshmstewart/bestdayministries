@@ -1,3 +1,5 @@
+import "../_shared/emailSubjectGuard.ts";
+import { requireServiceRole } from "../_shared/internalCallerAuth.ts";
 // Sends the branded "A Night of Joy" ticket confirmation email to a real
 // purchaser. Called server-to-server (service role) from the ticket
 // checkout flow — both the free-ticket path (immediately) and the paid
@@ -34,6 +36,9 @@ serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
+  // Internal callers only: refuse before reading the request or sending anything.
+  const denied = requireServiceRole(req, corsHeaders, 'send-noj-confirmation-email');
+  if (denied) return denied;
 
   try {
     const supabaseAdmin = createClient(

@@ -1,3 +1,4 @@
+import "../_shared/emailSubjectGuard.ts";
 import { corsHeaders } from '../_shared/corsHeaders.ts';
 import { requireTestFunctionsAuth } from '../_shared/testFunctionsAuth.ts';
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";

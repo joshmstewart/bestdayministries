@@ -1,3 +1,5 @@
+import "../_shared/emailSubjectGuard.ts";
+import { isServiceRoleToken } from "../_shared/emailSendRules.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.2";
 import { Resend } from "https://esm.sh/resend@4.0.0";
@@ -55,10 +57,12 @@ serve(async (req) => {
     const bearer = authHeader.replace(/^Bearer\s+/i, "").trim();
     const normalizedRecipient = recipient_email.trim().toLowerCase();
 
+    // Emails a signed-in (non-admin) person may trigger, and only to their own address.
+    const SELF_TRIGGERS = ["newsletter_signup", "site_signup", "subscription_created", "product_published"];
     let authorized = false;
     let authMode = "anonymous";
 
-    if (bearer && serviceRoleKey && bearer === serviceRoleKey) {
+    if (isServiceRoleToken(bearer || null, serviceRoleKey)) {
       authorized = true;
       authMode = "service_role";
     } else if (bearer) {
@@ -69,7 +73,7 @@ serve(async (req) => {
         if (isAdmin) {
           authorized = true;
           authMode = "admin";
-        } else if ((caller.email ?? "").toLowerCase() === normalizedRecipient) {
+        } else if ((caller.email ?? "").toLowerCase() === normalizedRecipient && SELF_TRIGGERS.includes(trigger_event)) {
           authorized = true;
           authMode = "self";
         }

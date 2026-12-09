@@ -26,3 +26,5 @@
 ## AI models
 
 Every AI model id lives in `supabase/functions/_shared/aiModels.ts`. Edge functions use `AI_MODELS.chat` or `AI_MODELS.image` and call the gateway through `aiGatewayFetch`. Never write a model id anywhere else; a test fails if you do. The daily "AI model freshness" workflow moves these to the newest models by itself.
+- Internal email senders gate with internalCallerAuth (requireServiceRole, or requireServiceRoleOrAdmin for admin screens) before reading the request; function-to-function calls send the service role key, never the publishable key, so outside callers cannot trigger sends.
+- process-event-email-queue and process-event-update-email-queue stay callable with the publishable key because their cron jobs send it; lock them only together with a cron credential change the owner approves.

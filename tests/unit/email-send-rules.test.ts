@@ -57,3 +57,40 @@ describe('shared send guard', () => {
     expect(provider).toHaveBeenCalledTimes(1);
   });
 });
+
+// 2026-12-09 lock-down: every function that sends email carries the subject check,
+// and the internal-only senders refuse outside callers before doing any work.
+describe('email function lock-down wiring', () => {
+  const fs = require('node:fs') as typeof import('node:fs');
+  const read = (name: string) => fs.readFileSync(`supabase/functions/${name}/index.ts`, 'utf8');
+  const all = fs.readdirSync('supabase/functions').filter(n => fs.existsSync(`supabase/functions/${n}/index.ts`));
+
+  it('adds the subject check to every function that talks to the email provider', () => {
+    const senders = all.filter(n => /resend/i.test(read(n)) && /emails\.send|api\.resend\.com\/emails|batch\.send/.test(read(n)));
+    expect(senders.length).toBeGreaterThanOrEqual(38);
+    expect(senders.filter(n => !read(n).includes('_shared/emailSubjectGuard.ts'))).toEqual([]);
+  });
+
+  it('locks internal-only senders to the service role key', () => {
+    const internal = ['prayer-expiry-notifications', 'notify-admins-new-message', 'notify-rider-new-supporter',
+      'send-approval-notification', 'send-message-notification', 'send-bike-pledge-email', 'send-noj-confirmation-email',
+      'send-order-confirmation', 'send-vendor-order-notification'];
+    expect(internal.filter(n => !/const denied = requireServiceRole\(req, corsHeaders/.test(read(n)))).toEqual([]);
+  });
+
+  it('locks admin screens\' senders to the service role key or an admin/owner', () => {
+    const adminOrInternal = ['send-notification-email', 'send-order-shipped', 'notify-admin-assignment', 'run-health-check'];
+    expect(adminOrInternal.filter(n => !/const denied = await requireServiceRoleOrAdmin\(req, corsHeaders/.test(read(n)))).toEqual([]);
+  });
+
+  it('no longer lets the vendor order email be redirected to another address', () => {
+    expect(read('send-vendor-order-notification')).not.toMatch(/recipientOverride/);
+    expect(read('e2e-marketplace-smoke-test')).not.toMatch(/recipientOverride/);
+  });
+
+  it('never calls an internal-only sender with the publishable key', () => {
+    const src = read('process-inbound-email');
+    expect(src).toMatch(/notify-admins-new-message/);
+    expect(src).not.toMatch(/SUPABASE_ANON_KEY/);
+  });
+});

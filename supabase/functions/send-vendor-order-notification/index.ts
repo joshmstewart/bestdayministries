@@ -1,3 +1,5 @@
+import "../_shared/emailSubjectGuard.ts";
+import { requireServiceRole } from "../_shared/internalCallerAuth.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
 import { Resend } from "https://esm.sh/resend@4.0.0";
@@ -17,16 +19,18 @@ const corsHeaders = {
 interface VendorOrderNotificationRequest {
   orderId: string;
   vendorId: string;
-  recipientOverride?: string; // SMOKE TEST ONLY — redirect email to a test address
 }
 
 const handler = async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
+  // Internal callers only: refuse before reading the request or sending anything.
+  const denied = requireServiceRole(req, corsHeaders, 'send-vendor-order-notification');
+  if (denied) return denied;
 
   try {
-    const { orderId, vendorId, recipientOverride }: VendorOrderNotificationRequest = await req.json();
+    const { orderId, vendorId }: VendorOrderNotificationRequest = await req.json();
 
     console.log(`Sending order notification to vendor ${vendorId} for order ${orderId}`);
 
@@ -112,12 +116,6 @@ const handler = async (req: Request): Promise<Response> => {
         JSON.stringify({ error: "No recipient emails found" }),
         { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
-    }
-
-    // SMOKE TEST OVERRIDE: redirect all recipients to a test address so real vendors aren't emailed.
-    if (recipientOverride && typeof recipientOverride === "string" && recipientOverride.includes("@")) {
-      console.log(`[SMOKE TEST] Overriding vendor recipients with: ${recipientOverride} (was: ${recipientEmails.join(", ")})`);
-      recipientEmails = [recipientOverride];
     }
 
     // Get order details

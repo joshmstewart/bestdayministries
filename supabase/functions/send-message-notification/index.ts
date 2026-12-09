@@ -1,3 +1,5 @@
+import "../_shared/emailSubjectGuard.ts";
+import { requireServiceRole } from "../_shared/internalCallerAuth.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
 import { Resend } from "https://esm.sh/resend@4.0.0";
@@ -25,6 +27,9 @@ const handler = async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
+  // Internal callers only: refuse before reading the request or sending anything.
+  const denied = requireServiceRole(req, corsHeaders, 'send-message-notification');
+  if (denied) return denied;
 
   try {
     const { messageId, recipientId, notificationType, rejectionReason }: MessageNotificationRequest = await req.json();

@@ -1,3 +1,6 @@
+import "../_shared/emailSubjectGuard.ts";
+import { bearerToken, isUuid } from "../_shared/emailSendRules.ts";
+import { isServiceRoleRequest, refuse } from "../_shared/internalCallerAuth.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.7";
 import { Resend } from "https://esm.sh/resend@2.0.0";
@@ -44,7 +47,18 @@ const handler = async (req: Request): Promise<Response> => {
 
   try {
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
-    const { submissionId, userEmail }: NotifyAdminRequest = await req.json();
+    // Website callers may only announce a contact message saved in the last 10 minutes,
+    // and each saved message is announced once. Other functions (service role) may pass any id.
+    const serviceCaller = isServiceRoleRequest(req);
+    if (req.method !== "POST") return refuse(405, "Method not allowed", corsHeaders);
+    if (!serviceCaller && !bearerToken(req)) return refuse(401, "Unauthorized", corsHeaders);
+    let parsedBody: NotifyAdminRequest;
+    try { parsedBody = await req.json(); } catch { return refuse(400, "Request body must be JSON", corsHeaders); }
+    const submissionId = isUuid(parsedBody?.submissionId) ? parsedBody.submissionId : undefined;
+    const userEmail = typeof parsedBody?.userEmail === "string" && parsedBody.userEmail.length <= 255
+      && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(parsedBody.userEmail.trim()) ? parsedBody.userEmail.trim() : undefined;
+    if (!submissionId && !userEmail) return refuse(400, "A saved contact message (submissionId or userEmail) is required", corsHeaders);
+    const savedSince = serviceCaller ? "1970-01-01T00:00:00Z" : new Date(Date.now() - 10 * 60 * 1000).toISOString();
 
     console.log("[notify-admin-new-contact] Processing submission:", submissionId || `email: ${userEmail}`);
 
@@ -57,7 +71,8 @@ const handler = async (req: Request): Promise<Response> => {
         .from("contact_form_submissions")
         .select("*")
         .eq("id", submissionId)
-        .single();
+        .gte("created_at", savedSince)
+        .maybeSingle();
       submission = result.data;
       submissionError = result.error;
     } else if (userEmail) {
@@ -65,9 +80,10 @@ const handler = async (req: Request): Promise<Response> => {
         .from("contact_form_submissions")
         .select("*")
         .eq("email", userEmail)
+        .gte("created_at", savedSince)
         .order("created_at", { ascending: false })
         .limit(1)
-        .single();
+        .maybeSingle();
       submission = result.data;
       submissionError = result.error;
     }
@@ -75,8 +91,24 @@ const handler = async (req: Request): Promise<Response> => {
     if (submissionError || !submission) {
       console.error("[notify-admin-new-contact] Submission not found:", submissionError);
       return new Response(
-        JSON.stringify({ error: "Submission not found" }),
-        { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        JSON.stringify({ error: "No recently saved contact message found" }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    // One announcement per saved message.
+    const { data: alreadySent, error: sentCheckError } = await supabase
+      .from("email_audit_log")
+      .select("id")
+      .eq("related_id", submission.id)
+      .eq("related_type", "contact_submission")
+      .eq("email_type", "admin_notification")
+      .limit(1);
+    if (sentCheckError) throw sentCheckError;
+    if (alreadySent && alreadySent.length > 0) {
+      return new Response(
+        JSON.stringify({ success: true, skipped: true, message: "Already announced" }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 

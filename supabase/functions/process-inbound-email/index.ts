@@ -1,3 +1,12 @@
+import "../_shared/emailSubjectGuard.ts";
+import { emailSubjectProblem } from "../_shared/emailSendRules.ts";
+
+// Forwarded mail must always carry a usable subject: fall back to the thread subject, then a fixed label.
+const forwardSubject = (incoming: unknown, threadSubject: unknown): string => {
+  if (!emailSubjectProblem(incoming)) return incoming as string;
+  const fallback = `Re: ${threadSubject ?? ''}`;
+  return emailSubjectProblem(fallback) || !threadSubject ? 'New message' : fallback;
+};
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3';
 
 const corsHeaders = {
@@ -235,7 +244,7 @@ Deno.serve(async (req) => {
           body: JSON.stringify({
             from: `${senderEmail} <reply-${threadKey}@bestdayministries.org>`,
             to: ambassador.personal_email,
-            subject: subject || `Re: ${thread.subject}`,
+            subject: forwardSubject(subject, thread.subject),
             text: messageContent,
             reply_to: `reply-${threadKey}@bestdayministries.org`,
           }),
@@ -272,7 +281,7 @@ Deno.serve(async (req) => {
           body: JSON.stringify({
             from: ambassador.ambassador_email,
             to: thread.recipient_email,
-            subject: subject || `Re: ${thread.subject}`,
+            subject: forwardSubject(subject, thread.subject),
             text: messageContent,
             reply_to: `reply-${threadKey}@bestdayministries.org`,
           }),
@@ -428,7 +437,7 @@ Deno.serve(async (req) => {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${Deno.env.get('SUPABASE_ANON_KEY')}`,
+            'Authorization': `Bearer ${Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')}`,
           },
           body: JSON.stringify({
             type: 'inbound_email',
@@ -505,7 +514,7 @@ Deno.serve(async (req) => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${Deno.env.get('SUPABASE_ANON_KEY')}`,
+          'Authorization': `Bearer ${Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')}`,
         },
         body: JSON.stringify({
           type: 'inbound_email',

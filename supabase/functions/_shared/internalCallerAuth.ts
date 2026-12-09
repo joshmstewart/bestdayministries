@@ -37,3 +37,29 @@ export async function getSignedInUser(req: Request): Promise<{ id: string; email
 }
 
 export const refuse = json;
+
+/**
+ * For functions only other functions or the admin screens may run.
+ * Returns null for the service role key or a signed-in admin/owner;
+ * otherwise a 401 (no valid sign-in) or 403 (signed in, not admin/owner) response.
+ */
+export async function requireServiceRoleOrAdmin(req: Request, corsHeaders: Record<string, string>, name: string): Promise<Response | null> {
+  if (isServiceRoleRequest(req)) return null;
+  const user = await getSignedInUser(req);
+  if (!user) {
+    console.info(`[${name}] denied: no valid sign-in`);
+    return json(401, 'Unauthorized', corsHeaders);
+  }
+  try {
+    const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data: roles, error } = await admin.from('user_roles').select('role')
+      .eq('user_id', user.id).in('role', ['admin', 'owner']).limit(1);
+    if (!error && roles && roles.length > 0) return null;
+  } catch {
+    // fall through to refusal
+  }
+  console.info(`[${name}] denied: signed-in caller is not admin/owner`);
+  return json(403, 'Admin or owner access required', corsHeaders);
+}

@@ -1,4 +1,7 @@
-import ReactGA from "react-ga4";
+import ReactGAModule from "react-ga4";
+
+// The preview bundler can hand back the whole module instead of its default export; accept both.
+const ReactGA: typeof ReactGAModule = (ReactGAModule as any).default?.initialize ? (ReactGAModule as any).default : ReactGAModule;
 
 const GA_MEASUREMENT_ID = "G-3CP9NVT9GM";
 

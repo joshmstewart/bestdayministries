@@ -1,3 +1,5 @@
+import "../_shared/emailSubjectGuard.ts";
+import { requireServiceRoleOrAdmin } from "../_shared/internalCallerAuth.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.58.0";
 import { Resend } from "https://esm.sh/resend@2.0.0";
 import { SENDERS, SITE_URL, ORGANIZATION_NAME } from "../_shared/domainConstants.ts";
@@ -137,6 +139,9 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
+  // Internal callers only: refuse before reading the request or sending anything.
+  const denied = await requireServiceRoleOrAdmin(req, corsHeaders, 'run-health-check');
+  if (denied) return denied;
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
   const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
