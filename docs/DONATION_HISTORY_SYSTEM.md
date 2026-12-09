@@ -94,14 +94,15 @@ The Donation History system provides users with a comprehensive view of all thei
 
 ### Trigger Methods
 1. **Manual Sync:** User clicks "Refresh" button in DonationHistory component
-2. **Cron Job:** Scheduled automatic sync for all users (via x-schedule header)
+2. **Cron Job:** Platform-managed schedule `sync-donation-history-hourly` (job 29, `0 * * * *`, body `{}`) syncs all donors. It authenticates with the managed schedule secret; the old `x-schedule` and `x-cron-secret` headers were removed on 2026-12-09 and are ignored.
 
 ### Processing Flow
 
 ```
 1. AUTHENTICATION
-   ├── Check for Authorization header (manual sync)
-   └── Check for x-schedule/x-cron-secret header (cron job)
+   ├── Managed schedule secret or exact service role key → all-donor sync
+   ├── Signed-in user (any role, admins included) → that user's own email only
+   └── Anyone else → 401 before any Stripe or database work
 
 2. LOAD CONFIGURATION
    ├── Get stripe_mode from app_settings

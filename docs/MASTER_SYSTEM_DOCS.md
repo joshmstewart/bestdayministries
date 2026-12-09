@@ -814,7 +814,7 @@ RECALCULATE-TOOL:Admin→Transactions→Recalculate-Full-Amounts-button→checks
 DONATION-HISTORY-DISPLAY:
   ROUTE:/donation-history|/guardian-links
   DB:donation_stripe_transactions[combined-Stripe-data]|active_subscriptions_cache[active-subs]|donation_sync_status[sync-tracking]
-  EDGE:sync-donation-history[Auth+Cron→syncs-Stripe-invoices+charges→filters-marketplace-via-orders-table+metadata-check]
+  EDGE:sync-donation-history[signed-in-user→own-email-only|managed-schedule-secret-or-service-role-key→all-donors|else-401|NO-x-schedule/x-cron-secret-headers→syncs-Stripe-invoices+charges→filters-marketplace-via-orders-table+metadata-check]
   MARKETPLACE-FILTERING-CRITICAL:
     METHOD-1:skip-if-combined-metadata-has-order_id
     METHOD-2:skip-if-stripe_payment_intent_id-in-orders-table

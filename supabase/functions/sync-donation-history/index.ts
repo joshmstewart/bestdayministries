@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import Stripe from "https://esm.sh/stripe@14.21.0";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { isManagedCronRequest, isServiceRoleRequest } from "../_shared/internalCallerAuth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -29,13 +30,14 @@ serve(async (req) => {
     let targetEmail: string | null = null;
     let isCronJob = false;
 
-    // Check if this is a cron job call (using schedule header or service role key prefix)
-    const cronSecret = req.headers.get("x-cron-secret");
-    const isScheduledCall = req.headers.get("x-schedule") !== null;
-    
-    if (isScheduledCall || cronSecret === Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")?.substring(0, 32)) {
+    // All-donor sync: only the managed schedule secret or the exact service role key
+    // (both compared in constant time by the shared helpers). No header-based
+    // schedule detection: anyone can send a header.
+    const managed = isManagedCronRequest(req);
+
+    if (managed || isServiceRoleRequest(req)) {
       isCronJob = true;
-      logStep("Cron job triggered");
+      logStep("Cron job triggered", { caller: managed ? "managed schedule" : "service role" });
     } else if (authHeader) {
       // Manual sync for specific user
       const token = authHeader.replace("Bearer ", "");

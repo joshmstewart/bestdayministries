@@ -85,6 +85,15 @@ describe('email function lock-down wiring', () => {
     expect(scheduled.filter(n => !/const denied = await requireCronServiceRoleOrAdmin\(req, corsHeaders, '[a-z-]+'\);/.test(read(n)))).toEqual([]);
   });
 
+  it('runs the all-donor donation sync only for the managed schedule or the service role key', () => {
+    const src = read('sync-donation-history');
+    expect(src).not.toMatch(/x-schedule|x-cron-secret|substring\(0, 32\)/i);
+    expect(src).toMatch(/if \(managed \|\| isServiceRoleRequest\(req\)\) \{\s+isCronJob = true;/);
+    // a signed-in caller (admins included) only ever gets their own email
+    expect(src).toMatch(/targetEmail = userData\.user\.email;/);
+    expect(src.match(/isCronJob = true/g)).toHaveLength(1);
+  });
+
   it('no longer lets the vendor order email be redirected to another address', () => {
     expect(read('send-vendor-order-notification')).not.toMatch(/recipientOverride/);
     expect(read('e2e-marketplace-smoke-test')).not.toMatch(/recipientOverride/);

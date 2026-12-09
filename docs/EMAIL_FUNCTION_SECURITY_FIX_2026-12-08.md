@@ -176,6 +176,20 @@ A unit test fails if any function that talks to Resend lacks the import.
 - 03:05: first managed runs logged "caller: managed schedule" in both functions.
 - Stage 3: temporary publishable-key acceptance removed. Accepted callers: managed schedule secret, service role key,
   signed-in admin/owner. Event Management page calls by a non-admin now get 403; the schedule sends within 5 minutes.
-- Job 10 `sync-donation-history-hourly` (report only, unchanged): works; it is recognised by its `x-schedule` header, not by a key.
+- Job 10 `sync-donation-history-hourly`: was recognised by its `x-schedule` header, not by a key. Replaced on 2026-12-09 by managed job 29 (see "Donation history sync lock" below).
   The function treats ANY request carrying that header as the schedule, so it is open to outside callers (it syncs Stripe
   donation history for all donors; sends no email). Suggested: move it to a managed schedule too.
+
+
+## Donation history sync lock (2026-12-09)
+
+`sync-donation-history` used to run an all-donor Stripe sync for any request carrying an `x-schedule` header, or an `x-cron-secret` equal to the first 32 characters of the service role key (the guessable JWT header). Both checks are removed.
+
+| Caller | Result |
+|---|---|
+| Managed schedule secret (job 29) | all-donor sync |
+| Exact service role key (constant-time compare) | all-donor sync |
+| Signed-in user, any role | own email only (unchanged; DonationHistory.tsx) |
+| Anyone else | 401 before any Stripe or database work |
+
+Switch order: function deployed accepting both old and new callers at 21:48 UTC; job 10 unscheduled and managed job 29 created (same name, `0 * * * *`, body `{}`) at 21:49 UTC, between hourly runs; legacy header access removed after the 22:00 UTC managed run succeeded. Sync logic unchanged.

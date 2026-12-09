@@ -31,7 +31,7 @@ import Stripe from "https://esm.sh/stripe@18.5.0";
 ### Payments & Donations
 - **`create-donation-checkout`** - [Public] Creates Stripe checkout for one-time and recurring donations
 - **`create-sponsorship-checkout`** - [Public] Creates Stripe checkout for bestie sponsorships
-- **`sync-donation-history`** - [Auth/Cron] Syncs Stripe transactions to `donation_stripe_transactions` table, filters marketplace purchases
+- **`sync-donation-history`** - [Signed-in user: own email only / managed schedule secret or service role key: all donors; header-based cron access removed 2026-12-09] Syncs Stripe transactions to `donation_stripe_transactions` table, filters marketplace purchases
 - **`donation-mapping-snapshot`** - [Admin Only] Loads all Stripe + DB objects for an email + date window for manual mapping
 - **`stripe-webhook`** - [Webhook] Handles all Stripe events (dual mode: test/live)
 - **`manage-sponsorship`** - [Auth Required] Customer portal for managing subscriptions
