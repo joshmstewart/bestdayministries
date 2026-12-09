@@ -64,6 +64,20 @@
       "when": 1792364892947,
       "tag": "0008_private_admin_reply_attachments",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796784602104,
+      "tag": "0009_email_request_rate_limit",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796784713100,
+      "tag": "0010_email_request_log_revoke_public_access",
+      "breakpoints": true
     }
   ]
 }

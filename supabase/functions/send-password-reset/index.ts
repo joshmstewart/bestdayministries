@@ -1,4 +1,5 @@
 import "../_shared/emailSubjectGuard.ts";
+import { enforceEmailRequestLimit } from "../_shared/emailRequestRateLimit.ts";
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.2";
 import { Resend } from "https://esm.sh/resend@2.0.0";
@@ -48,7 +49,20 @@ const handler = async (req: Request): Promise<Response> => {
   }
 
   try {
-    const { email, redirectUrl }: PasswordResetRequest = await req.json();
+    let requestBody: Partial<PasswordResetRequest> | null;
+    try { requestBody = await req.json(); } catch {
+      requestBody = null;
+    }
+    // Rate limit first: a refused request is recorded and nothing else happens.
+    const limited = await enforceEmailRequestLimit(req, corsHeaders, "send-password-reset", requestBody?.email);
+    if (limited) return limited;
+    const { email, redirectUrl } = (requestBody ?? {}) as PasswordResetRequest;
+    if (typeof email !== "string" && email !== undefined && email !== null) {
+      return new Response(
+        JSON.stringify({ error: "Email is required" }),
+        { status: 400, headers: { "Content-Type": "application/json", ...corsHeaders } }
+      );
+    }
 
     if (!email) {
       return new Response(

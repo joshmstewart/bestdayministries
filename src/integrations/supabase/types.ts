@@ -4655,6 +4655,31 @@ export type Database = {
         }
         Relationships: []
       }
+      email_request_log: {
+        Row: {
+          created_at: string
+          email_hash: string | null
+          function_name: string
+          id: number
+          ip_hash: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          email_hash?: string | null
+          function_name: string
+          id?: never
+          ip_hash?: string | null
+        }
+        Update: {
+          created_at?: string
+          email_hash?: string | null
+          function_name?: string
+          id?: never
+          ip_hash?: string | null
+        }
+        Relationships: []
+      }
       emotion_journal_entries: {
         Row: {
           audio_url: string | null
@@ -13204,6 +13229,16 @@ export type Database = {
           p_recipient_user_id: string
         }
         Returns: undefined
+      }
+      record_email_request: {
+        Args: {
+          _email_hash: string
+          _function_name: string
+          _ip_hash: string
+          _max_requests?: number
+          _window_minutes?: number
+        }
+        Returns: boolean
       }
       release_newsletter_queue_items: {
         Args: { p_ids: string[] }

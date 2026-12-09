@@ -1,4 +1,5 @@
 import "../_shared/emailSubjectGuard.ts";
+import { enforceEmailRequestLimit } from "../_shared/emailRequestRateLimit.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.7";
 import { Resend } from "https://esm.sh/resend@2.0.0";
@@ -47,7 +48,13 @@ const handler = async (req: Request): Promise<Response> => {
   }
 
   try {
-    const requestData = await req.json();
+    let requestData: any;
+    try { requestData = await req.json(); } catch {
+      requestData = null;
+    }
+    // Rate limit first: a refused request is recorded and nothing else happens.
+    const limited = await enforceEmailRequestLimit(req, corsHeaders, "send-contact-email", requestData?.email);
+    if (limited) return limited;
     
     // Validate input data
     const validationResult = contactEmailSchema.safeParse(requestData);

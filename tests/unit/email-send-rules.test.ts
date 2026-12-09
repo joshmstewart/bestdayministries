@@ -94,3 +94,42 @@ describe('email function lock-down wiring', () => {
     expect(src).not.toMatch(/SUPABASE_ANON_KEY/);
   });
 });
+
+// 2026-12-09: rate limit for the public contact email and password reset functions.
+describe('public email rate limit rules', () => {
+  const rules = () => import('../../supabase/functions/_shared/emailRequestLimitRules');
+  const fs = require('node:fs') as typeof import('node:fs');
+
+  it('allows 5 requests per IP or email address in 15 minutes', async () => {
+    expect((await rules()).EMAIL_REQUEST_LIMIT).toEqual({ maxRequests: 5, windowMinutes: 15 });
+  });
+  it('stores a keyed hash, never the raw IP or address', async () => {
+    const { hashForLimit } = await rules();
+    const hash = hashForLimit('person@example.org', 'key-one')!;
+    expect(hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(hash).not.toContain('person');
+    expect(hashForLimit('person@example.org', 'key-one')).toBe(hash);
+    expect(hashForLimit('person@example.org', 'key-two')).not.toBe(hash);
+    expect(hashForLimit(null, 'key-one')).toBeNull();
+  });
+  it('treats differently typed copies of one address as the same address', async () => {
+    const { emailForLimit } = await rules();
+    expect(emailForLimit('  Person@Example.ORG ')).toBe('person@example.org');
+    expect(emailForLimit(42)).toBeNull();
+    expect(emailForLimit('not-an-address')).toBeNull();
+  });
+  it('reads the caller IP the platform reports', async () => {
+    const { clientIpFrom } = await rules();
+    expect(clientIpFrom(new Headers({ 'cf-connecting-ip': '203.0.113.9', 'x-forwarded-for': '198.51.100.1' }))).toBe('203.0.113.9');
+    expect(clientIpFrom(new Headers({ 'x-forwarded-for': '198.51.100.1, 10.0.0.1' }))).toBe('198.51.100.1');
+    expect(clientIpFrom(new Headers())).toBeNull();
+  });
+  it('checks the limit before either function validates or sends', () => {
+    for (const name of ['send-contact-email', 'send-password-reset']) {
+      const src = fs.readFileSync(`supabase/functions/${name}/index.ts`, 'utf8');
+      const limit = src.indexOf('await enforceEmailRequestLimit(');
+      expect(limit).toBeGreaterThan(-1);
+      expect(limit).toBeLessThan(src.indexOf('resend.emails.send'));
+    }
+  });
+});

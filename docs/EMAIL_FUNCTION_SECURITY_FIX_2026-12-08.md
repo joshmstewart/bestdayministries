@@ -135,3 +135,33 @@ A unit test fails if any function that talks to Resend lacks the import.
 - Tests: tests/unit/email-send-rules.test.ts (20).
 - Not exercised: any accepted path (would send real email), signed-in non-admin refusals (403) and the signed-in prayer
   rules (no test sign-in available), the live subject check (only stub-tested).
+
+
+---
+
+# Rate limit + event queue status — 2026-12-09 02:51 UTC
+
+## Rate limit (done, live)
+- send-contact-email and send-password-reset call `enforceEmailRequestLimit` (`_shared/emailRequestRateLimit.ts`) before
+  validation or sending. More than 5 requests from one IP or for one email address in 15 minutes → 429, nothing sent.
+- Table `email_request_log` (function name, HMAC-SHA256 of IP, HMAC-SHA256 of lower-cased email, time). No raw IP or
+  address is stored. Hash key: secret `EMAIL_RATE_LIMIT_HASH_KEY`. Service role only (RLS on, no policies, anon/authenticated revoked).
+- DB function `record_email_request` records every request (refused ones too), returns allowed/refused, and deletes rows
+  older than one day on each call — no schedule.
+- Not limited: other functions calling with the service role key, and signed-in admins/owners (Admin → Users sends
+  password resets for members). If the limiter itself errors, the request is allowed (logged) so real mail is not blocked.
+- Evidence (refused requests only): contact ×7 with a different made-up `X-Forwarded-For` each time → 400×5 then 429×2
+  (all counted as one IP, so the header cannot be used to dodge the limit); password reset ×7 → 400×5 then 429×2;
+  DB self-test → sixth request for one email marker from six different IP markers refused, a different email allowed.
+  email_audit_log 1081 → 1081, password_reset_tokens 48 → 48, event queues unchanged. Tests: 25 in email-send-rules.test.ts.
+
+## Event email queues (NOT changed — owner decision needed)
+- No safe in-place way exists to make cron jobs 16/17 send the service role key: the vault is empty, the
+  `supabase.service_role_key` database setting is not set (job 10 relies on it and therefore sends no key), the key is
+  not readable by the agent, and the platform refuses hand-written HTTP cron SQL.
+- The supported route is the platform's managed schedules: the job sends a managed internal secret
+  (`LOVABLE_CRON_SECRET`, stored by the platform, never in a migration), verified by `_shared/cron-auth.ts`
+  (generated; already added). Existing hand-made jobs cannot be converted in place (`update_http_schedule` refused 16 and 17),
+  so each would be **replaced**: delete job 16/17, create a managed job with the same name, schedule (*/5) and body ({}).
+  The job ids would change. Then both functions accept the managed secret, the service role key, or an admin/owner.
+- Until then both functions stay as they are; jobs 16/17 last returned HTTP 200 at 02:50 UTC.

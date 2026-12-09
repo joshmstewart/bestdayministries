@@ -1432,4 +1432,5 @@ NOJ-ALERT:notify-admin-noj-activity→ticket_purchase[service-role]|sponsorship_
 VENDOR-APP-EMAIL:send-vendor-application-email→signed-in-applicant→own-pending-vendors-row→details-from-DB→once-per-application
 SUBJECT-GUARD:_shared/emailSubjectGuard.ts[side-effect-import]→blocks-missing|blank|"undefined"-subject-at-fetch→on-5-functions-above→33-others-pending-owner-OK
 FOLLOW-UP-2026-12-09:16-more-email-functions-locked[service-role|service-or-admin|DB-derived-details]+subject-guard-on-all-38|event-queues+rate-limits-pending-owner
+RATE-LIMIT-2026-12-09:send-contact-email+send-password-reset→enforceEmailRequestLimit→email_request_log[hashes-only]→429-after-5-per-IP-or-email-in-15min
 DOC:EMAIL_FUNCTION_SECURITY_FIX_2026-12-08.md
