@@ -2,6 +2,8 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { emailDelay, RESEND_RATE_LIMIT_MS } from "../_shared/emailRateLimiter.ts";
 import { SITE_URL, SENDERS } from "../_shared/domainConstants.ts";
+import "../_shared/emailSubjectGuard.ts";
+import { requireServiceRole } from "../_shared/internalCallerAuth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -14,6 +16,11 @@ serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
+
+  // Only a cron job or another function (service role key) may run this queue.
+  // Checked before any queue read so refused callers send nothing.
+  const denied = requireServiceRole(req, corsHeaders, "process-badge-earned-email-queue");
+  if (denied) return denied;
 
   try {
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;

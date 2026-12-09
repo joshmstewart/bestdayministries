@@ -2,6 +2,9 @@ import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.2";
 import { Resend } from "https://esm.sh/resend@4.0.0";
 import { SITE_URL, SENDERS, ORGANIZATION_NAME } from "../_shared/domainConstants.ts";
+import "../_shared/emailSubjectGuard.ts";
+import { bearerToken, emailSubjectProblem, escapeHtml, nojRequestProblem } from "../_shared/emailSendRules.ts";
+import { isServiceRoleRequest, refuse } from "../_shared/internalCallerAuth.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -27,17 +30,77 @@ serve(async (req) => {
     return new Response(null, { headers: corsHeaders });
   }
 
+  // Callers: create-noj-ticket-checkout (service role key) or the Night of Joy sponsor form.
+  // Everything below runs before any admin lookup, notification or email.
+  if (req.method !== 'POST') return refuse(405, 'Method not allowed', corsHeaders);
+  if (!bearerToken(req)) return refuse(401, 'Unauthorized', corsHeaders);
+
   try {
+    let body: NotifyRequest;
+    try {
+      body = await req.json();
+    } catch {
+      return refuse(400, 'Request body must be JSON', corsHeaders);
+    }
+    const problem = nojRequestProblem(body);
+    if (problem) {
+      console.info(`[notify-admin-noj-activity] refused: ${problem}`);
+      return refuse(400, problem, corsHeaders);
+    }
+
     const supabaseAdmin = createClient(
       Deno.env.get("SUPABASE_URL") ?? "",
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
       { auth: { persistSession: false } }
     );
 
-    const body: NotifyRequest = await req.json();
-    const { type, email, contact_name } = body;
+    const { type } = body;
+    const email = body.email.trim();
+    let contact_name = typeof body.contact_name === 'string' ? body.contact_name.trim() : undefined;
+    const fromService = isServiceRoleRequest(req);
 
-    console.log(`[notify-admin-noj-activity] Processing ${type} notification for ${email}`);
+    if (!fromService) {
+      // The website may only report a sponsor inquiry, and only one that was really
+      // just saved by the Night of Joy form. Details come from that saved row, not the request.
+      if (type !== 'sponsorship_inquiry') return refuse(401, 'Unauthorized', corsHeaders);
+      const since = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+      const { data: submission, error: submissionError } = await supabaseAdmin
+        .from("contact_form_submissions")
+        .select("id, name, email, subject, message, created_at")
+        .eq("source", "night-of-joy")
+        .eq("email", email)
+        .gte("created_at", since)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (submissionError) throw submissionError;
+      if (!submission) {
+        console.info("[notify-admin-noj-activity] refused: no matching recent sponsor inquiry");
+        return refuse(400, 'No matching Night of Joy sponsor inquiry found', corsHeaders);
+      }
+      const message = String(submission.message ?? '');
+      contact_name = String(submission.name ?? '').trim() || undefined;
+      body.business_name = message.match(/^Business: (.*)$/m)?.[1]?.trim() || undefined;
+      body.phone = message.match(/^Phone: (.*)$/m)?.[1]?.trim() || undefined;
+      body.selected_tier = String(submission.subject ?? '').replace(/^Night of Joy Sponsorship - /, '').trim() || 'General Inquiry';
+
+      // One alert per saved inquiry: a repeat call sends nothing.
+      const displayName = contact_name || email;
+      const { data: already } = await supabaseAdmin
+        .from("notifications")
+        .select("id")
+        .eq("title", "💼 Night of Joy Sponsorship Inquiry")
+        .like("message", `${displayName.replace(/[%_]/g, '')}%`)
+        .gte("created_at", submission.created_at)
+        .limit(1);
+      if (already && already.length > 0) {
+        return new Response(JSON.stringify({ success: true, alreadyNotified: true }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+    }
+
+    console.log(`[notify-admin-noj-activity] Processing ${type} notification (service=${fromService})`);
 
     // Get all admin/owner user IDs
     const { data: adminRoles } = await supabaseAdmin
@@ -68,11 +131,11 @@ serve(async (req) => {
       emailSubject = `🎟️ New Night of Joy Ticket Purchase — ${displayName}`;
       emailBody = `
         <h2>New Ticket Purchase!</h2>
-        <p><strong>${displayName}</strong> just purchased Night of Joy tickets.</p>
+        <p><strong>${escapeHtml(displayName)}</strong> just purchased Night of Joy tickets.</p>
         <table style="border-collapse:collapse;margin:16px 0;">
-          <tr><td style="padding:4px 12px 4px 0;font-weight:bold;">Email:</td><td>${email}</td></tr>
-          ${contact_name ? `<tr><td style="padding:4px 12px 4px 0;font-weight:bold;">Name:</td><td>${contact_name}</td></tr>` : ''}
-          <tr><td style="padding:4px 12px 4px 0;font-weight:bold;">Tickets:</td><td>${tier_summary}</td></tr>
+          <tr><td style="padding:4px 12px 4px 0;font-weight:bold;">Email:</td><td>${escapeHtml(email)}</td></tr>
+          ${contact_name ? `<tr><td style="padding:4px 12px 4px 0;font-weight:bold;">Name:</td><td>${escapeHtml(contact_name)}</td></tr>` : ''}
+          <tr><td style="padding:4px 12px 4px 0;font-weight:bold;">Tickets:</td><td>${escapeHtml(tier_summary)}</td></tr>
           <tr><td style="padding:4px 12px 4px 0;font-weight:bold;">Amount:</td><td>${amountText}</td></tr>
         </table>
       `;
@@ -85,13 +148,13 @@ serve(async (req) => {
       emailSubject = `💼 New Night of Joy Sponsorship Inquiry — ${displayName}`;
       emailBody = `
         <h2>New Sponsorship Inquiry!</h2>
-        <p><strong>${displayName}</strong> submitted a Night of Joy sponsorship inquiry.</p>
+        <p><strong>${escapeHtml(displayName)}</strong> submitted a Night of Joy sponsorship inquiry.</p>
         <table style="border-collapse:collapse;margin:16px 0;">
-          <tr><td style="padding:4px 12px 4px 0;font-weight:bold;">Email:</td><td>${email}</td></tr>
-          ${contact_name ? `<tr><td style="padding:4px 12px 4px 0;font-weight:bold;">Name:</td><td>${contact_name}</td></tr>` : ''}
-          ${business_name ? `<tr><td style="padding:4px 12px 4px 0;font-weight:bold;">Business:</td><td>${business_name}</td></tr>` : ''}
-          ${selected_tier ? `<tr><td style="padding:4px 12px 4px 0;font-weight:bold;">Tier:</td><td>${selected_tier}</td></tr>` : ''}
-          ${phone ? `<tr><td style="padding:4px 12px 4px 0;font-weight:bold;">Phone:</td><td>${phone}</td></tr>` : ''}
+          <tr><td style="padding:4px 12px 4px 0;font-weight:bold;">Email:</td><td>${escapeHtml(email)}</td></tr>
+          ${contact_name ? `<tr><td style="padding:4px 12px 4px 0;font-weight:bold;">Name:</td><td>${escapeHtml(contact_name)}</td></tr>` : ''}
+          ${business_name ? `<tr><td style="padding:4px 12px 4px 0;font-weight:bold;">Business:</td><td>${escapeHtml(business_name)}</td></tr>` : ''}
+          ${selected_tier ? `<tr><td style="padding:4px 12px 4px 0;font-weight:bold;">Tier:</td><td>${escapeHtml(selected_tier)}</td></tr>` : ''}
+          ${phone ? `<tr><td style="padding:4px 12px 4px 0;font-weight:bold;">Phone:</td><td>${escapeHtml(phone)}</td></tr>` : ''}
         </table>
         <p><a href="${SITE_URL}/admin?tab=contact" style="display:inline-block;padding:10px 20px;background:#FF6B35;color:white;text-decoration:none;border-radius:6px;">View in Admin</a></p>
       `;
@@ -159,6 +222,12 @@ serve(async (req) => {
             </body>
           </html>
         `;
+
+        const subjectProblem = emailSubjectProblem(emailSubject);
+        if (subjectProblem) {
+          console.error(`[notify-admin-noj-activity] email not sent: subject ${subjectProblem}`);
+          return refuse(400, 'Email subject is missing', corsHeaders);
+        }
 
         try {
           await resend.emails.send({

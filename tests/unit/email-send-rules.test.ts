@@ -1,0 +1,59 @@
+// Additive security regressions for the Dec 8 2026 unrequested-email incident.
+import { describe, it, expect, vi, beforeAll } from 'vitest';
+import { emailSubjectProblem, isServiceRoleToken, nojRequestProblem } from '../../supabase/functions/_shared/emailSendRules';
+
+describe('email subject rule', () => {
+  it('refuses a missing subject', () => expect(emailSubjectProblem(undefined)).toBe('missing'));
+  it('refuses an empty or blank subject', () => {
+    expect(emailSubjectProblem('')).toBe('empty');
+    expect(emailSubjectProblem('   ')).toBe('empty');
+  });
+  it('refuses a subject containing the word "undefined"', () => {
+    expect(emailSubjectProblem('🏪 New Vendor Application: undefined')).toBe('contains-undefined');
+  });
+  it('allows a normal subject', () => expect(emailSubjectProblem('New Vendor Application: Joy Crafts')).toBeNull());
+});
+
+describe('queue processors accept only the service role key', () => {
+  it('accepts exactly the configured key', () => expect(isServiceRoleToken('server-key', 'server-key')).toBe(true));
+  it('refuses the publishable key or any other token', () => expect(isServiceRoleToken('publishable-key', 'server-key')).toBe(false));
+  it('refuses a missing token', () => expect(isServiceRoleToken(null, 'server-key')).toBe(false));
+  it('refuses everything when the key is not configured', () => expect(isServiceRoleToken('server-key', undefined)).toBe(false));
+});
+
+describe('Night of Joy admin alert request', () => {
+  it('refuses an empty request', () => expect(nojRequestProblem({})).not.toBeNull());
+  it('refuses an unknown type', () => expect(nojRequestProblem({ type: 'other', email: 'a@b.co' })).not.toBeNull());
+  it('refuses a request with no email', () => expect(nojRequestProblem({ type: 'ticket_purchase' })).not.toBeNull());
+  it('allows ticket_purchase and sponsorship_inquiry with an email', () => {
+    expect(nojRequestProblem({ type: 'ticket_purchase', email: 'a@b.co' })).toBeNull();
+    expect(nojRequestProblem({ type: 'sponsorship_inquiry', email: 'a@b.co' })).toBeNull();
+  });
+});
+
+describe('shared send guard', () => {
+  const provider = vi.fn(async () => new Response('{"id":"x"}', { status: 200 }));
+  const send = (body: unknown, url = 'https://api.resend.com/emails') =>
+    fetch(url, { method: 'POST', body: JSON.stringify(body) });
+  beforeAll(async () => {
+    vi.stubGlobal('fetch', provider);
+    await import('../../supabase/functions/_shared/emailSubjectGuard');
+  });
+  it('never reaches the email provider with an empty subject', async () => {
+    provider.mockClear();
+    expect((await send({ to: 'a@b.co', subject: '' })).status).toBe(422);
+    expect((await send({ to: 'a@b.co' })).status).toBe(422);
+    expect(provider).not.toHaveBeenCalled();
+  });
+  it('never reaches the email provider with "undefined" in the subject', async () => {
+    provider.mockClear();
+    expect((await send({ to: 'a@b.co', subject: 'New Vendor Application: undefined' })).status).toBe(422);
+    expect((await send([{ subject: 'Fine' }, { subject: 'undefined' }], 'https://api.resend.com/emails/batch')).status).toBe(422);
+    expect(provider).not.toHaveBeenCalled();
+  });
+  it('lets a normal email through', async () => {
+    provider.mockClear();
+    expect((await send({ to: 'a@b.co', subject: 'Hello' })).status).toBe(200);
+    expect(provider).toHaveBeenCalledTimes(1);
+  });
+});

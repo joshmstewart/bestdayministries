@@ -19,6 +19,9 @@
 
 - Public signup roles are allowlisted in the auth lifecycle trigger; trusted create-user assigns privileged roles by atomically replacing only the new default role and recording the authenticated creator, preventing metadata escalation and duplicate-role accounts.
 - Daily Five guess validation uses the bundled word list in wordle-guess plus the admin curated list, never an outside dictionary API, because outside dictionaries were incomplete and unreliable.
+- Email queue processors accept only the exact service role key (shared internalCallerAuth) before reading a queue, because public function names plus the publishable key let outsiders flush queues.
+- Functions that announce a user action by email (NOJ admin alert, vendor application) verify the caller and build the email from saved database rows, once per row, never from request fields, to prevent blank or forged emails.
+- Email-sending functions import the shared emailSubjectGuard side-effect module (any new or edited one must), which blocks Resend requests with a missing, blank or "undefined" subject at the fetch layer so no send path can bypass it.
 
 ## AI models
 

@@ -1424,3 +1424,11 @@ DOC:EMOTION_JOURNAL_SYSTEM.md
 
 ## Receipt endpoint authorization
 Six endpoints now authorize before business work: send-sponsorship-receipt, send-batch-year-end-summaries, generate-missing-donation-receipts, send-corrected-receipts, send-missing-receipt-emails, check-stripe-customer. Exact service-role bearer or verified admin/owner JWT plus roles only; missing/invalid 401, ordinary roles 403, OPTIONS 200, authorized GET 405. No own-user caller exists. Payload/business logic and cron job 12 unchanged. 12 unit tests and 30 live auth/preflight checks pass. Business email/Stripe flows are source-audited, not end-to-end verified; pre-existing receiptId/backfill issues remain. IMPORTANT: unintended pre-fix probes triggered real receipt sends and test-donation Stripe reads/writes; full incident and evidence in RECEIPT_ENDPOINT_SECURITY_FIX_2.md. No publishing.
+
+
+## EMAIL_FUNCTION_LOCKDOWN[2026-12-08]
+QUEUES:process-badge-earned|content-like|sponsorship-email-queue→service-role-key-only→401-else|NO-schedule-runs-them
+NOJ-ALERT:notify-admin-noj-activity→ticket_purchase[service-role]|sponsorship_inquiry[service-role-OR-saved-night-of-joy-submission<10min→details-from-row→once]→400-bad-type-or-email
+VENDOR-APP-EMAIL:send-vendor-application-email→signed-in-applicant→own-pending-vendors-row→details-from-DB→once-per-application
+SUBJECT-GUARD:_shared/emailSubjectGuard.ts[side-effect-import]→blocks-missing|blank|"undefined"-subject-at-fetch→on-5-functions-above→33-others-pending-owner-OK
+DOC:EMAIL_FUNCTION_SECURITY_FIX_2026-12-08.md

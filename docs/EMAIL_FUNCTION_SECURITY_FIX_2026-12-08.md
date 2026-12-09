@@ -1,0 +1,84 @@
+# Email function lock-down — 2026-12-08 incident
+
+## What happened
+On Dec 8 2026 (about 4:16 PM and 6:39 PM Mountain) an outside caller hit email functions one after
+another with empty requests, using only the public function names and publishable key. Five functions
+sent email as a result. No site code was involved.
+
+## Fixed and deployed (2026-12-09 02:18 UTC)
+
+| Function | Who can call it now | Refusals |
+|---|---|---|
+| process-badge-earned-email-queue | Service role key only | anything else → 401 before the queue is read |
+| process-content-like-email-queue | Service role key only | same |
+| process-sponsorship-email-queue | Service role key only | same |
+| notify-admin-noj-activity | `ticket_purchase`: service role key only (create-noj-ticket-checkout). `sponsorship_inquiry`: service role key, or the website **only when** a Night of Joy inquiry with that email was saved in `contact_form_submissions` in the last 10 minutes; details then come from that saved row and a repeat call sends nothing | no bearer → 401; bad/missing `type` or email → 400; website `ticket_purchase` → 401; no matching inquiry → 400 |
+| send-vendor-application-email | Signed-in user only, for their own **pending** `vendors` row. Business name, description, categories come from the database; applicant email from the verified sign-in. One announcement per application (checked in `email_audit_log`) | not signed in → 401; missing/unknown/not-owned `vendorId`, not pending, no business name → 400 |
+
+Note: the sponsor form is open to visitors who are not signed in (the table allows anonymous inserts),
+so "signed-in only" would have silenced admin alerts for guests. The saved-inquiry check replaces it.
+
+### How the three queues run today
+No cron job, database trigger, function or page calls any of the three. Rows are added by database
+triggers, but nothing processes them on a schedule. Before Dec 8 they were only ever emptied when
+something called the function directly. All three queues currently have 0 unsent rows
+(4 / 10 / 10 rows total, untouched). **No schedule was added.** Until one is, badge, like and
+sponsorship emails will queue and not send. A future cron job must send the service role key.
+
+## Shared checks
+- `_shared/emailSendRules.ts` — pure rules: subject rule, service-key match (constant time), NOJ request rule.
+- `_shared/internalCallerAuth.ts` — `requireServiceRole`, `getSignedInUser`.
+- `_shared/emailSubjectGuard.ts` — imported for its side effect. Stops any request to Resend (SDK or raw
+  fetch, single or batch) whose subject is missing, blank, or contains the word "undefined"; the caller
+  sees a failed send (422). **Imported by the five functions above only.** The other 33 need one import
+  line each (`import "../_shared/emailSubjectGuard.ts";`) and a redeploy — waiting for owner OK.
+- Tests: `tests/unit/email-send-rules.test.ts` (15).
+
+## Evidence (refused requests only; no email sent)
+- GET with no key → 405 on notify-admin-noj-activity and send-vendor-application-email (proved the new code was live before any POST).
+- Queues ×3: no key → 401; publishable key → 401; OPTIONS → 200.
+- notify-admin-noj-activity: no key → 401; empty → 400; bad type → 400; no email → 400; website ticket_purchase → 401; inquiry never submitted → 400.
+- send-vendor-application-email: no key → 401; publishable key → 401.
+- After the probes: 0 new `email_audit_log` rows, 0 new Night of Joy notifications, queue row counts unchanged.
+- Not exercised (would send real email): a real ticket checkout, a real sponsor inquiry, a real vendor sign-up, and a signed-in refusal on the vendor function (no test sign-in available).
+
+## Every other function that sends email (not changed)
+
+"Open" = anyone with the public function name and publishable key (or no key) can call it.
+
+| Function | Who can call it now | Missing-detail risk | Suggested change |
+|---|---|---|---|
+| process-event-email-queue | Open. Cron every 5 min + Event admin page | Sends whatever is queued | Service role or admin only |
+| process-event-update-email-queue | Open. Cron every 5 min + Event admin page | Same | Service role or admin only |
+| prayer-expiry-notifications | Open. No caller found | Emails every user with an expiring prayer; repeatable | Service role only |
+| notify-admin-assignment | Open. Called by Contact Submissions (admin) | Caller supplies sender name and subject | Admin/owner only; read details from DB |
+| notify-admin-new-contact | Open. Called by public contact form | Looks up submission by id; repeatable for any id | Require a just-saved submission, once per submission |
+| notify-admins-new-message | Open. No caller found | Caller supplies sender name → "from undefined" possible | Service role only, or remove |
+| notify-rider-new-supporter | Open. No caller found in repo | Looks up pledge by id; repeatable | Service role only |
+| send-approval-notification | Open. No caller found (likely DB trigger) | Caller supplies guardian id, bestie name, preview | Service role only |
+| send-message-notification | Open. No caller found (likely DB trigger) | Caller picks recipient id | Service role only |
+| send-notification-email | Open. Called by broadcast-product-update + admin template preview | Caller supplies subject and recipient → blank subject possible | Service role or admin only |
+| send-prayer-notification | Open. Called by guardian/community prayer pages | Caller supplies recipient id, sender name, title | Signed-in only; read details from DB |
+| send-bike-pledge-email | Open. No caller found in repo | Looks up pledge by id; repeatable | Service role only |
+| send-noj-confirmation-email | Open. Called by ticket checkout/payment functions | Caller supplies details | Service role only |
+| send-order-confirmation | Open. Called by payment functions + smoke test | Caller supplies order id and customer email | Service role only |
+| send-order-shipped | Open. Called by Vendor Management (admin) + tracking functions | Tracking number from caller → "Tracking: undefined" possible | Service role or admin/vendor of that order |
+| send-vendor-order-notification | Open. Called by payment functions + smoke test | Has `recipientOverride` (any address) | Service role only; drop override |
+| send-contact-email | Open by design (public contact form); input validated | Low | Keep; add rate limit |
+| send-password-reset | Open by design (forgot password) | Low | Keep; add rate limit |
+| send-automated-campaign | Any caller; called by sign-up pages and admin | Caller picks trigger and recipient email | Allow public only for sign-up triggers to own email; rest admin/service |
+| run-health-check | Open. Emails admins only when critical functions are down | Low | Service role or admin only |
+| generate-year-end-summary | Signed-in user (own summary) | Low | None |
+| cancel-and-refund-order | Signed-in + role check | Low | None |
+| create-vendor-transfer | Signed-in + role check, or service key | Low | None |
+| preview-noj-confirmation-email | Signed-in admin | Low | None |
+| send-contact-reply | Signed-in admin/owner | Low | None |
+| send-batch-year-end-summaries | Service key or admin/owner | Low | None |
+| send-sponsorship-receipt | Service key or admin/owner | Low | None |
+| send-digest-email | Cron secret, service key or admin | Low | None (Vault follow-up already open) |
+| process-newsletter-queue | Cron secret, service key or admin | Low | None |
+| process-inbound-email | Signed webhook | Forwards mail whose subject may be blank | When the subject check is added, give blank inbound subjects a fallback first |
+| send-digest-email-test, send-test-automated-template, send-test-newsletter | Test secret or admin | Low | None |
+
+Classification is from reading each function's entry checks and repo callers; database-trigger callers
+were not confirmed for the functions marked "likely DB trigger".

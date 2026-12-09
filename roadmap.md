@@ -37,3 +37,7 @@
 - [x] Extend generator API and document request/response shapes.
 - [x] Run focused tests and verify visible flows (23 tests; deployed API readback; signed-in desktop/phone chooser, selected-cover view, and consecutive rotation).
 - [x] User-approved test collection cleanup: test sticker removed first; pre-delete counts were zero stickers/cards/user references; collection deleted and all four counts verified zero. Description restoration is superseded by the requested collection deletion.
+- [x] Dec 8 email incident: lock three queue processors, NOJ admin alert and vendor application email; refusal-only probes; shared subject guard on those five.
+- [ ] Add the subject guard import to the other 33 email functions — waits on owner OK (list in docs/EMAIL_FUNCTION_SECURITY_FIX_2026-12-08.md).
+- [ ] Lock the open email functions in that list — waits on owner OK per function.
+- [ ] Decide whether to schedule the three email queues (none runs today) — owner decision.

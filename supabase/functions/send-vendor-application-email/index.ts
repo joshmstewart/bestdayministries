@@ -3,24 +3,25 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
 import { Resend } from "https://esm.sh/resend@2.0.0";
 import { emailDelay } from "../_shared/emailRateLimiter.ts";
 import { SITE_URL } from "../_shared/domainConstants.ts";
+import "../_shared/emailSubjectGuard.ts";
+import { emailSubjectProblem, escapeHtml, isUuid } from "../_shared/emailSendRules.ts";
+import { getSignedInUser, refuse } from "../_shared/internalCallerAuth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
-interface VendorApplicationRequest {
-  vendorId: string;
-  businessName: string;
-  businessDescription: string;
-  productCategories: string[];
-  applicantEmail: string;
-}
-
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
+
+  // Only the signed-in applicant may announce their own application.
+  // All checks below run before any admin lookup or email.
+  if (req.method !== "POST") return refuse(405, "Method not allowed", corsHeaders);
+  const caller = await getSignedInUser(req);
+  if (!caller) return refuse(401, "Unauthorized", corsHeaders);
 
   try {
     const supabaseClient = createClient(
@@ -28,9 +29,57 @@ serve(async (req) => {
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
     );
 
-    const { vendorId, businessName, businessDescription, productCategories, applicantEmail }: VendorApplicationRequest = await req.json();
+    let requestBody: { vendorId?: unknown };
+    try {
+      requestBody = await req.json();
+    } catch {
+      return refuse(400, "Request body must be JSON", corsHeaders);
+    }
+    const requestedId = requestBody?.vendorId;
+    if (!isUuid(requestedId)) return refuse(400, "vendorId is required", corsHeaders);
 
-    console.log(`Processing vendor application email for: ${businessName} (${vendorId})`);
+    // The sign-up page sends the applicant's user id as vendorId; accept that or the
+    // vendor row id, but only for an application owned by the caller.
+    const { data: vendor, error: vendorError } = await supabaseClient
+      .from("vendors")
+      .select("id, user_id, business_name, description, product_categories, status")
+      .eq("user_id", caller.id)
+      .or(`id.eq.${requestedId},user_id.eq.${requestedId}`)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (vendorError) throw new Error("Failed to look up vendor application");
+    if (!vendor) return refuse(400, "No vendor application found for this account", corsHeaders);
+    if (vendor.status !== "pending") return refuse(400, "Vendor application is not pending", corsHeaders);
+
+    // Every detail in the email comes from the database, never from the request.
+    const vendorId: string = vendor.id;
+    const businessName = String(vendor.business_name ?? "").trim();
+    if (!businessName) return refuse(400, "Vendor application has no business name", corsHeaders);
+    const businessDescription = String(vendor.description ?? "").trim();
+    const productCategories: string[] = Array.isArray(vendor.product_categories) ? vendor.product_categories : [];
+    let applicantEmail = caller.email ?? "";
+    if (!applicantEmail) {
+      const { data: applicant } = await supabaseClient.from("profiles").select("email").eq("id", caller.id).maybeSingle();
+      applicantEmail = applicant?.email ?? "";
+    }
+    if (!applicantEmail) return refuse(400, "Applicant email is missing", corsHeaders);
+
+    // One announcement per application: a repeat call sends nothing.
+    const { data: alreadySent } = await supabaseClient
+      .from("email_audit_log")
+      .select("id")
+      .eq("email_type", "vendor_application_notification")
+      .eq("related_id", vendorId)
+      .eq("status", "sent")
+      .limit(1);
+    if (alreadySent && alreadySent.length > 0) {
+      return new Response(JSON.stringify({ success: true, alreadyNotified: true, sentCount: 0 }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    console.log(`Processing vendor application email for vendor ${vendorId}`);
 
     // Fetch all admin/owner users to notify
     const { data: adminRoles, error: rolesError } = await supabaseClient
@@ -169,19 +218,19 @@ serve(async (req) => {
               <table style="width: 100%; border-collapse: collapse;">
                 <tr>
                   <td style="padding: 8px 0; color: #6b7280; font-weight: 500;">Business Name:</td>
-                  <td style="padding: 8px 0; color: #111827;">${businessName}</td>
+                  <td style="padding: 8px 0; color: #111827;">${escapeHtml(businessName)}</td>
                 </tr>
                 <tr>
                   <td style="padding: 8px 0; color: #6b7280; font-weight: 500;">Applicant Email:</td>
-                  <td style="padding: 8px 0; color: #111827;">${applicantEmail}</td>
+                  <td style="padding: 8px 0; color: #111827;">${escapeHtml(applicantEmail)}</td>
                 </tr>
                 <tr>
                   <td style="padding: 8px 0; color: #6b7280; font-weight: 500; vertical-align: top;">Categories:</td>
-                  <td style="padding: 8px 0; color: #111827;">${categoriesDisplay}</td>
+                  <td style="padding: 8px 0; color: #111827;">${escapeHtml(categoriesDisplay)}</td>
                 </tr>
                 <tr>
                   <td style="padding: 8px 0; color: #6b7280; font-weight: 500; vertical-align: top;">Description:</td>
-                  <td style="padding: 8px 0; color: #111827;">${businessDescription || "Not provided"}</td>
+                  <td style="padding: 8px 0; color: #111827;">${escapeHtml(businessDescription || "Not provided")}</td>
                 </tr>
               </table>
             </div>
@@ -200,6 +249,12 @@ serve(async (req) => {
         </body>
         </html>
       `;
+    }
+
+    const subjectProblem = emailSubjectProblem(subject);
+    if (subjectProblem) {
+      console.error(`[send-vendor-application-email] email not sent: subject ${subjectProblem}`);
+      return refuse(400, "Email subject is missing", corsHeaders);
     }
 
     // Send email to each admin
